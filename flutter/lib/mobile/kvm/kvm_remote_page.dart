@@ -34,7 +34,7 @@ import 'kvm_theme.dart';
 /// true = ข้ามการลองเชื่อมตรง (P2P) แล้วต่อผ่านเซิร์ฟเวอร์รีเลย์ทันที
 /// ช่วยให้เชื่อมต่อเร็วขึ้นเมื่อใช้เน็ตมือถือ (4G/5G) ที่ P2P มักไม่สำเร็จ
 /// แต่ถ้ามือถือกับคอมอยู่ Wi-Fi เดียวกัน ให้ตั้งเป็น false จะเร็วและหน่วงน้อยกว่า
-const bool kKvmForceRelay = true;
+const bool kKvmForceRelay = false; // false = ทำงานเหมือน RustDesk เดิมทุกประการ
 
 /// แทน RemotePage ของ RustDesk บนมือถือ: วงจรชีวิตการเชื่อมต่อเหมือนเดิม
 /// (gFFI.start / close) แต่หน้าจอเป็นแบบแบ่ง 50/50 ตามดีไซน์ KVM
@@ -81,7 +81,7 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
       loginMethod: widget.loginMethod,
       password: widget.password,
       isSharedPassword: widget.isSharedPassword,
-      forceRelay: widget.forceRelay == true || kKvmForceRelay,
+      forceRelay: kKvmForceRelay ? true : widget.forceRelay,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
