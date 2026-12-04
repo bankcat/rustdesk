@@ -2,16 +2,30 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
-import 'package:flutter_hbb/common/widgets/overlay.dart';
-import 'package:flutter_hbb/common/widgets/remote_input.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
-import 'package:flutter_hbb/models/model.dart';
-import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
+import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
+import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
+import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
+import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
+
 import '../../common.dart';
-import '../pages/remote_page.dart' show handleMobileLocalKeyEvent;
+import '../../common/widgets/overlay.dart';
+import '../../common/widgets/dialog.dart';
+import '../../common/widgets/remote_input.dart';
+import '../../models/input_model.dart';
+import '../../models/model.dart';
+import '../../models/platform_model.dart';
+import '../../models/shortcut_model.dart';
+import '../../utils/image.dart';
+import '../widgets/dialog.dart';
+import '../widgets/custom_scale_widget.dart';
+import '../pages/remote_page.dart'
+    show handleMobileLocalKeyEvent, ImagePaint, CursorPaint;
 import 'kvm_bridge.dart';
 import 'kvm_controller_page.dart';
 import 'kvm_theme.dart';
@@ -46,6 +60,12 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
   final FocusNode _physicalFocusNode = FocusNode();
 
   SessionID get sessionId => gFFI.sessionId;
+
+  // เหมือน getter showCursorPaint ใน _RemotePageState
+  bool get _showCursorPaint =>
+      !gFFI.ffiModel.isPeerAndroid &&
+      !gFFI.canvasModel.cursorEmbedded &&
+      !gFFI.inputModel.relativeMouseMode.value;
 
   @override
   void initState() {
@@ -82,12 +102,14 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
     // ปิดเซสชันทันทีตอน pop (เหตุผลเดียวกับ RemotePage.dispose)
     unawaited(bind.sessionClose(sessionId: sessionId));
     super.dispose();
+    gFFI.dialogManager.hideMobileActionsOverlay(store: false);
     gFFI.inputModel.listenToMouse(false);
     gFFI.inputModel.resetModifiers();
     gFFI.imageModel.disposeImage();
     gFFI.cursorModel.disposeImages();
     await gFFI.invokeMethod("enable_soft_keyboard", true);
     _physicalFocusNode.dispose();
+    clearWaylandKeyboardPromptSuppressedForConnection(sessionId.toString());
     gFFI.inputModel.keyboardInputAllowed = true;
     await gFFI.close();
     gFFI.dialogManager.dismissAll();
@@ -95,6 +117,7 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
         overlays: SystemUiOverlay.values);
     WakelockManager.disable(_uniqueKey);
     removeSharedStates(widget.id);
+    gFFI.chatModel.onVoiceCallClosed("End connection");
   }
 
   @override
@@ -117,7 +140,7 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
                 color: MyTheme.canvasColor,
                 child: Stack(children: [
                   ImagePaint(ffiModel: ffiModel),
-                  if (showCursorPaint) CursorPaint(widget.id),
+                  if (_showCursorPaint) CursorPaint(widget.id),
                 ]),
               ),
               monitorCount: pi.displays.length.clamp(1, 99),

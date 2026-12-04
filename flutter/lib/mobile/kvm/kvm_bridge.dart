@@ -1,15 +1,34 @@
 // จุดเชื่อม UI แบบ KVM เข้ากับ core ของ RustDesk
+// import ชุดเดียวกับ mobile/pages/remote_page.dart เพื่อให้ clientClose ฯลฯ มองเห็นครบ
 // อ้างอิง API จาก remote_page.dart และ input_model.dart ของ fork ที่อัปโหลดมา:
 //   gFFI.inputModel.{handleMouse, tap, scroll, inputKey, ctrl/alt/command}
 //   bind.sessionInputString, openMonitorInTheSameTab, clientClose
 
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
-import 'package:flutter_hbb/models/input_model.dart';
-import 'package:flutter_hbb/models/model.dart';
-import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
+import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
+import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
+import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
+import 'package:flutter_svg/svg.dart';
+import 'package:get/get.dart';
+import 'package:provider/provider.dart';
+
+import '../../common.dart';
+import '../../common/widgets/overlay.dart';
+import '../../common/widgets/dialog.dart';
+import '../../common/widgets/remote_input.dart';
+import '../../models/input_model.dart';
+import '../../models/model.dart';
+import '../../models/platform_model.dart';
+import '../../models/shortcut_model.dart';
+import '../../utils/image.dart';
+import '../widgets/dialog.dart';
+import '../widgets/custom_scale_widget.dart';
 
 class KvmBridge {
   InputModel get input => gFFI.inputModel;
