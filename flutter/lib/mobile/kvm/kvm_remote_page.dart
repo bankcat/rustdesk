@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
-import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart'
-    hide CursorPaint; // ซ้ำกับ CursorPaint ใน remote_page.dart
+import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart' hide CursorPaint;
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
@@ -25,11 +24,17 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
-import '../pages/remote_page.dart'
-    show handleMobileLocalKeyEvent, ImagePaint, CursorPaint;
+import '../pages/remote_page.dart' show handleMobileLocalKeyEvent;
+import 'kvm_mirror.dart';
+import 'kvm_system_keyboard.dart';
 import 'kvm_bridge.dart';
 import 'kvm_controller_page.dart';
 import 'kvm_theme.dart';
+
+/// true = ข้ามการลองเชื่อมตรง (P2P) แล้วต่อผ่านเซิร์ฟเวอร์รีเลย์ทันที
+/// ช่วยให้เชื่อมต่อเร็วขึ้นเมื่อใช้เน็ตมือถือ (4G/5G) ที่ P2P มักไม่สำเร็จ
+/// แต่ถ้ามือถือกับคอมอยู่ Wi-Fi เดียวกัน ให้ตั้งเป็น false จะเร็วและหน่วงน้อยกว่า
+const bool kKvmForceRelay = true;
 
 /// แทน RemotePage ของ RustDesk บนมือถือ: วงจรชีวิตการเชื่อมต่อเหมือนเดิม
 /// (gFFI.start / close) แต่หน้าจอเป็นแบบแบ่ง 50/50 ตามดีไซน์ KVM
@@ -62,12 +67,6 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
 
   SessionID get sessionId => gFFI.sessionId;
 
-  // เหมือน getter showCursorPaint ใน _RemotePageState
-  bool get _showCursorPaint =>
-      !gFFI.ffiModel.isPeerAndroid &&
-      !gFFI.canvasModel.cursorEmbedded &&
-      !gFFI.inputModel.relativeMouseMode.value;
-
   @override
   void initState() {
     super.initState();
@@ -77,7 +76,7 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
       loginMethod: widget.loginMethod,
       password: widget.password,
       isSharedPassword: widget.isSharedPassword,
-      forceRelay: widget.forceRelay,
+      forceRelay: widget.forceRelay == true || kKvmForceRelay,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
@@ -137,12 +136,13 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
             KvmControllerPage(
               pcName: widget.pcName ?? widget.id,
               route: 'RELAY',
-              mirror: Container(
-                color: MyTheme.canvasColor,
-                child: Stack(children: [
-                  ImagePaint(ffiModel: ffiModel),
-                  if (_showCursorPaint) CursorPaint(widget.id),
-                ]),
+              mirror: AnimatedBuilder(
+                animation: Listenable.merge([gFFI.imageModel, _bridge.cursorImg]),
+                builder: (_, __) => CustomPaint(
+                  painter: KvmMirrorPainter(
+                      gFFI.imageModel.image, _bridge.cursorImg.value),
+                  size: Size.infinite,
+                ),
               ),
               monitorCount: pi.displays.length.clamp(1, 99),
               activeMonitor:
@@ -162,6 +162,13 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
               onEnter: _bridge.enter,
               onShortcut: _bridge.shortcut,
               onModifier: _bridge.setModifier,
+              systemKeyboardBuilder: (_) => KvmSystemKeyboardSink(
+                onText: _bridge.typeText,
+                onBackspace: _bridge.backspace,
+                onClosed: () => WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _physicalFocusNode.requestFocus();
+                }),
+              ),
             ),
           )),
     );

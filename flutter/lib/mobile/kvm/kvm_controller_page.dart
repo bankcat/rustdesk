@@ -21,7 +21,9 @@ class KvmControllerPage extends StatefulWidget {
   final void Function(double dy) onScroll;
   final void Function(String text) onType;
   final VoidCallback onBackspace, onSpace, onEnter;
-  final void Function(String shortcut) onShortcut; // Tab / Esc
+  final void Function(String shortcut) onShortcut; // Tab / Esc / ลูกศร ...
+  /// สร้างช่องรับข้อความที่เรียกแป้นพิมพ์ระบบ (สร้างตอนเข้าโหมดแป้นพิมพ์ระบบ)
+  final Widget Function(BuildContext context)? systemKeyboardBuilder;
   final void Function(String name, bool on) onModifier; // Ctrl / Alt / Win
 
   const KvmControllerPage({
@@ -41,6 +43,7 @@ class KvmControllerPage extends StatefulWidget {
     required this.onShortcut,
     required this.onModifier,
     this.onMirrorSize,
+    this.systemKeyboardBuilder,
     this.route = 'WAN',
     this.monitorCount = 1,
     this.activeMonitor = 0,
@@ -52,6 +55,11 @@ class KvmControllerPage extends StatefulWidget {
 
 class _KvmControllerPageState extends State<KvmControllerPage> {
   bool keyboardMode = false;
+  bool customKb = false; // false = แป้นพิมพ์ของระบบมือถือ, true = แป้นพิมพ์ในแอป
+  int _sinkGen = 0; // เปลี่ยนค่าเพื่อเรียกแป้นพิมพ์ระบบขึ้นมาใหม่
+
+  bool get _systemKb =>
+      keyboardMode && !customKb && widget.systemKeyboardBuilder != null;
 
   @override
   Widget build(BuildContext context) {
@@ -61,10 +69,28 @@ class _KvmControllerPageState extends State<KvmControllerPage> {
         backgroundColor: Kvm.chassis,
         resizeToAvoidBottomInset: false,
         body: SafeArea(
-          child: Column(children: [
-            _header(),
-            Expanded(child: _mirrorHalf()), // 50%
-            Expanded(child: _bottomHalf()), // 50%
+          child: Stack(children: [
+            Column(children: [
+              _header(),
+              Expanded(child: _mirrorHalf()), // 50%
+              Expanded(child: _bottomHalf()), // 50%
+            ]),
+            // แถบปุ่มพิเศษ ติดอยู่เหนือแป้นพิมพ์ของระบบ
+            if (_systemKb)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+                child: _KvmAccessoryBar(
+                  key: ValueKey('acc$_sinkGen'),
+                  onShortcut: widget.onShortcut,
+                  onModifier: widget.onModifier,
+                  onBackspace: widget.onBackspace,
+                  onEnter: widget.onEnter,
+                  onReopen: () => setState(() => _sinkGen++),
+                  onFullKeyboard: () => setState(() => customKb = true),
+                ),
+              ),
           ]),
         ),
       ),
@@ -175,13 +201,36 @@ class _KvmControllerPageState extends State<KvmControllerPage> {
             })),
             const SizedBox(width: 6),
             Expanded(child: _tab('แป้นพิมพ์', keyboardMode, () {
-              setState(() => keyboardMode = true);
+              setState(() {
+                keyboardMode = true;
+                customKb = false;
+                _sinkGen++;
+              });
             })),
           ]),
         ),
         Expanded(
-            child: keyboardMode
+            child: _systemKb
+                ? Container(
+                    key: ValueKey('sink$_sinkGen'),
+                    color: Kvm.pad,
+                    alignment: Alignment.topCenter,
+                    padding: const EdgeInsets.all(14),
+                    child: Column(children: [
+                      Text('พิมพ์ด้วยแป้นพิมพ์ของมือถือ ข้อความจะถูกส่งไปที่คอมทันที',
+                          textAlign: TextAlign.center,
+                          style: Kvm.t(11, color: Kvm.dim)),
+                      widget.systemKeyboardBuilder!(context),
+                    ]),
+                  )
+                : keyboardMode
                 ? _KvmKeyboard(
+                    onSystem: widget.systemKeyboardBuilder == null
+                        ? null
+                        : () => setState(() {
+                              customKb = false;
+                              _sinkGen++;
+                            }),
                     onType: widget.onType,
                     onBackspace: widget.onBackspace,
                     onSpace: widget.onSpace,
@@ -415,8 +464,10 @@ class _KvmKeyboard extends StatefulWidget {
   final void Function(String) onType, onShortcut;
   final void Function(String, bool) onModifier;
   final VoidCallback onBackspace, onSpace, onEnter, onBack;
+  final VoidCallback? onSystem; // สลับกลับไปใช้แป้นพิมพ์ของระบบมือถือ
   const _KvmKeyboard(
-      {required this.onType,
+      {this.onSystem,
+      required this.onType,
       required this.onShortcut,
       required this.onModifier,
       required this.onBackspace,
@@ -477,6 +528,8 @@ class _KvmKeyboardState extends State<_KvmKeyboard> {
                 _mod('Alt', () => _toggleMod('Alt'), on: mods.contains('Alt')),
                 _mod('Tab', () => widget.onShortcut('Tab')),
                 _mod('Esc', () => widget.onShortcut('Esc')),
+                if (widget.onSystem != null)
+                  _mod('แป้นพิมพ์ระบบ', widget.onSystem!),
               ]),
             ),
             const SizedBox(width: 4),
@@ -593,4 +646,89 @@ class _KeyCapState extends State<_KeyCap> {
           child: Text(widget.label, style: Kvm.t(12, color: widget.color)),
         ),
       );
+}
+
+// =====================================================================
+// แถบปุ่มพิเศษเหนือแป้นพิมพ์ระบบ: Win/Ctrl/Alt (ค้าง) + Tab Esc ลบ Enter ลูกศร ฯลฯ
+// =====================================================================
+class _KvmAccessoryBar extends StatefulWidget {
+  final void Function(String) onShortcut;
+  final void Function(String, bool) onModifier;
+  final VoidCallback onBackspace, onEnter, onReopen, onFullKeyboard;
+  const _KvmAccessoryBar(
+      {super.key,
+      required this.onShortcut,
+      required this.onModifier,
+      required this.onBackspace,
+      required this.onEnter,
+      required this.onReopen,
+      required this.onFullKeyboard});
+  @override
+  State<_KvmAccessoryBar> createState() => _KvmAccessoryBarState();
+}
+
+class _KvmAccessoryBarState extends State<_KvmAccessoryBar> {
+  final Set<String> mods = {};
+
+  void _toggle(String n) {
+    setState(() {
+      final on = !mods.contains(n);
+      on ? mods.add(n) : mods.remove(n);
+      widget.onModifier(n, on);
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final n in mods) {
+      widget.onModifier(n, false);
+    }
+    super.dispose();
+  }
+
+  Widget _chip(String label, VoidCallback f, {bool on = false}) => Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: GestureDetector(
+          onTap: f,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: on ? Kvm.amber.withOpacity(.2) : const Color(0xFF161619),
+                border: Border.all(
+                    color: on ? Kvm.amber : const Color(0xFF27272D))),
+            child: Text(label, style: Kvm.t(12)),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: const BoxDecoration(
+          color: Kvm.surface,
+          border: Border(top: BorderSide(color: Kvm.hairlineStrong))),
+      child: ListView(scrollDirection: Axis.horizontal, children: [
+        _chip('Win', () => _toggle('Win'), on: mods.contains('Win')),
+        _chip('Ctrl', () => _toggle('Ctrl'), on: mods.contains('Ctrl')),
+        _chip('Alt', () => _toggle('Alt'), on: mods.contains('Alt')),
+        _chip('Tab', () => widget.onShortcut('Tab')),
+        _chip('Esc', () => widget.onShortcut('Esc')),
+        _chip('⌫', widget.onBackspace),
+        _chip('Enter ↵', widget.onEnter),
+        _chip('←', () => widget.onShortcut('Left')),
+        _chip('↑', () => widget.onShortcut('Up')),
+        _chip('↓', () => widget.onShortcut('Down')),
+        _chip('→', () => widget.onShortcut('Right')),
+        _chip('Home', () => widget.onShortcut('Home')),
+        _chip('End', () => widget.onShortcut('End')),
+        _chip('Del', () => widget.onShortcut('Del')),
+        _chip('เปิดแป้นพิมพ์', widget.onReopen),
+        _chip('แบบเต็ม', widget.onFullKeyboard),
+      ]),
+    );
+  }
 }

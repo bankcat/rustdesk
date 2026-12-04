@@ -4,6 +4,8 @@
 //   gFFI.inputModel.{handleMouse, tap, scroll, inputKey, ctrl/alt/command}
 //   bind.sessionInputString, openMonitorInTheSameTab, clientClose
 
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
@@ -37,41 +39,56 @@ class KvmBridge {
   /// ขนาดกรอบจอครึ่งบน (อัปเดตจาก KvmControllerPage.onMirrorSize)
   Size mirrorSize = Size.zero;
 
-  /// เคอร์เซอร์เสมือนของทัชแพด (พิกัดเดียวกับกรอบจอ)
-  Offset _cursor = Offset.zero;
-  bool _cursorInit = false;
+  /// ตำแหน่งเคอร์เซอร์เสมือน ในพิกัดภาพ (ใช้วาดลูกศรบนจอ)
+  final ValueNotifier<Offset?> cursorImg = ValueNotifier<Offset?>(null);
 
-  double _scrollAcc = 0;
-  static const double _scrollStep = 14; // พิกเซลนิ้ว ต่อ 1 notch ของล้อเมาส์
-  static const double gain = 1.6; // ความไวทัชแพด
+  /// ตำแหน่งเคอร์เซอร์ในพิกัดจอรีโมต (0..กว้าง, 0..สูง ของจอที่เลือก)
+  Offset? _cur;
 
-  // ---------- เมาส์ ----------
+  static const double gain = 1.3; // ความไวทัชแพด
 
-  void _sendMove(Offset p) {
-    input.handleMouse(InputModel.getMouseEventMove(), p);
+  Rect? get _rect => gFFI.ffiModel.rect;
+  ui.Image? get _image => gFFI.imageModel.image;
+
+  /// ตัวคูณย่อภาพให้พอดีกรอบ และ offset ที่ภาพถูกจัดกึ่งกลาง
+  _Geom? _geom() {
+    final img = _image;
+    if (img == null || mirrorSize.isEmpty) return null;
+    final iw = img.width.toDouble(), ih = img.height.toDouble();
+    final fs = math.min(mirrorSize.width / iw, mirrorSize.height / ih);
+    return _Geom(fs, (mirrorSize.width - iw * fs) / 2,
+        (mirrorSize.height - ih * fs) / 2, iw, ih);
+  }
+
+  Future<void> _sendCur(Rect r, double iw, double ih) async {
+    final c = _cur!;
+    cursorImg.value = Offset(c.dx * iw / r.width, c.dy * ih / r.height);
+    // moveMouse รับพิกัดสัมบูรณ์ในพื้นที่จอรีโมต (บวก left/top ของจอที่เลือก)
+    await input.moveMouse(r.left + c.dx, r.top + c.dy);
   }
 
   /// แตะจอครึ่งบน: ย้ายเคอร์เซอร์ไปจุดนั้น แล้วคลิกซ้าย
-  void tapAbsolute(Offset local) {
-    _cursor = local;
-    _cursorInit = true;
-    _sendMove(_cursor);
-    input.tap(MouseButtons.left);
+  Future<void> tapAbsolute(Offset local) async {
+    final r = _rect, g = _geom();
+    if (r == null || g == null || r.width <= 0 || r.height <= 0) return;
+    final ix = ((local.dx - g.ox) / g.fs).clamp(0.0, g.iw).toDouble();
+    final iy = ((local.dy - g.oy) / g.fs).clamp(0.0, g.ih).toDouble();
+    _cur = Offset(ix * r.width / g.iw, iy * r.height / g.ih);
+    await _sendCur(r, g.iw, g.ih);
+    await input.tap(MouseButtons.left);
   }
 
-  /// ทัชแพด: เลื่อนแบบสัมพัทธ์
+  /// ทัชแพด: เลื่อนแบบสัมพัทธ์ (หน่วยพิกเซลนิ้ว)
   void moveDelta(double dx, double dy) {
-    if (!_cursorInit) {
-      _cursor = Offset(mirrorSize.width / 2, mirrorSize.height / 2);
-      _cursorInit = true;
-    }
-    var next = _cursor + Offset(dx * gain, dy * gain);
-    if (mirrorSize != Size.zero) {
-      next = Offset(next.dx.clamp(0.0, mirrorSize.width),
-          next.dy.clamp(0.0, mirrorSize.height));
-    }
-    _cursor = next;
-    _sendMove(_cursor);
+    final r = _rect, g = _geom();
+    if (r == null || g == null || r.width <= 0 || r.height <= 0) return;
+    _cur ??= Offset(r.width / 2, r.height / 2);
+    // พิกเซลนิ้ว -> พิกเซลภาพ -> พิกเซลจอรีโมต
+    final rx = dx * gain / g.fs * r.width / g.iw;
+    final ry = dy * gain / g.fs * r.height / g.ih;
+    _cur = Offset((_cur!.dx + rx).clamp(0.0, r.width - 1).toDouble(),
+        (_cur!.dy + ry).clamp(0.0, r.height - 1).toDouble());
+    _sendCur(r, g.iw, g.ih);
   }
 
   void click(bool right) {
@@ -91,16 +108,16 @@ class KvmBridge {
 
   // ---------- คีย์บอร์ด ----------
 
+  /// ข้อความจากแป้นพิมพ์ (ทำเหมือน RemotePage เดิม):
+  /// 1 ตัวอักษร -> inputKey (รองรับ Ctrl/Alt/Win ที่กดค้างไว้), หลายตัว -> sessionInputString
   void typeText(String s) {
-    if (!input.keyboardInputAllowed) return;
-    final hasMod = input.ctrl || input.alt || input.command;
-    // ถ้ากด Ctrl/Alt/Win ค้างไว้และพิมพ์ตัวอักษร/ตัวเลข ให้ส่งเป็นปุ่ม (เช่น Ctrl+C)
-    if (hasMod && RegExp(r'^[a-zA-Z0-9]$').hasMatch(s)) {
-      input.inputKey('VK_${s.toUpperCase()}');
-      return;
+    if (!input.keyboardInputAllowed || s.isEmpty) return;
+    if (s.length == 1) {
+      final k = s == '\n' ? 'VK_RETURN' : (s == ' ' ? 'VK_SPACE' : s);
+      input.inputKey(k);
+    } else {
+      bind.sessionInputString(sessionId: sessionId, value: s);
     }
-    // ข้อความทั่วไป (รวมภาษาไทย) ส่งเป็นสตริง เหมือนที่ RemotePage ทำกับซอฟต์คีย์บอร์ด
-    bind.sessionInputString(sessionId: sessionId, value: s);
   }
 
   void key(String vk) {
@@ -120,6 +137,27 @@ class KvmBridge {
         break;
       case 'Esc':
         key('VK_ESCAPE');
+        break;
+      case 'Left':
+        key('VK_LEFT');
+        break;
+      case 'Right':
+        key('VK_RIGHT');
+        break;
+      case 'Up':
+        key('VK_UP');
+        break;
+      case 'Down':
+        key('VK_DOWN');
+        break;
+      case 'Home':
+        key('VK_HOME');
+        break;
+      case 'End':
+        key('VK_END');
+        break;
+      case 'Del':
+        key('VK_DELETE');
         break;
     }
   }
@@ -144,8 +182,15 @@ class KvmBridge {
   void switchMonitor(int i) {
     final pi = gFFI.ffiModel.pi;
     if (i == pi.currentDisplay) return;
+    _cur = null;
+    cursorImg.value = null;
     openMonitorInTheSameTab(i, gFFI, pi);
   }
 
   void disconnect() => clientClose(sessionId, gFFI);
+}
+
+class _Geom {
+  final double fs, ox, oy, iw, ih;
+  _Geom(this.fs, this.ox, this.oy, this.iw, this.ih);
 }
