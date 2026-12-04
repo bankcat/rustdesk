@@ -95,6 +95,10 @@ class KvmBridge {
     input.tap(right ? MouseButtons.right : MouseButtons.left);
   }
 
+  // ---------- เลื่อนหน้า (แถบ SCROLL) ----------
+  double _scrollAcc = 0;
+  static const double _scrollStep = 14; // พิกเซลนิ้ว ต่อ 1 notch ของล้อเมาส์
+
   /// ลากแถบเลื่อน: ลากนิ้วลง = เลื่อนหน้าขึ้น (wheel y เป็นบวก)
   /// สอดคล้องกับ onPointerSignalImage ที่ส่ง y ติดลบเมื่อเลื่อนลง
   void scroll(double dy) {
