@@ -70,6 +70,11 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
   @override
   void initState() {
     super.initState();
+    // ทำเหมือนคอนสตรักเตอร์ของ _RemotePageState เดิม
+    initSharedStates(widget.id);
+    gFFI.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
+    gFFI.dialogManager.loadMobileActionsOverlayVisible();
+    gFFI.inputModel.keyboardInputAllowed = true;
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -145,10 +150,11 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
                 ),
               ),
               monitorCount: pi.displays.length.clamp(1, 99),
-              activeMonitor:
-                  pi.currentDisplay is int && pi.currentDisplay >= 0
-                      ? pi.currentDisplay
-                      : 0,
+              activeMonitor: (pi.currentDisplay is int &&
+                      pi.currentDisplay >= 0 &&
+                      pi.currentDisplay < pi.displays.length)
+                  ? pi.currentDisplay
+                  : 0,
               onSwitchMonitor: _bridge.switchMonitor,
               onDisconnect: _bridge.disconnect,
               onMirrorSize: (s) => _bridge.mirrorSize = s,

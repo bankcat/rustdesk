@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_hbb/models/model.dart';
+import 'package:flutter_hbb/common.dart';
 
 /// ช่องรับข้อความขนาด 0x0 ที่เรียกแป้นพิมพ์ของระบบมือถือขึ้นมา
 /// ใช้กลไกเดียวกับ RemotePage เดิมของ RustDesk (ใส่ข้อความ '1' * 1024 ไว้ก่อน
