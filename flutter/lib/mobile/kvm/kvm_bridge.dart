@@ -6,6 +6,7 @@
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
@@ -31,6 +32,7 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import 'kvm_mirror.dart';
 
 class KvmBridge {
   InputModel get input => gFFI.inputModel;
@@ -50,14 +52,50 @@ class KvmBridge {
   Rect? get _rect => gFFI.ffiModel.rect;
   ui.Image? get _image => gFFI.imageModel.image;
 
-  /// ตัวคูณย่อภาพให้พอดีกรอบ และ offset ที่ภาพถูกจัดกึ่งกลาง
-  _Geom? _geom() {
+  // ---------- ซูม / เลื่อนภาพ (ถ่างสองนิ้วบนจอครึ่งบน) ----------
+  static const double maxZoom = 6;
+  final ValueNotifier<double> zoomN = ValueNotifier<double>(1.0);
+  final ValueNotifier<int> viewTick = ValueNotifier<int>(0);
+  Offset pan = Offset.zero;
+  double _z0 = 1;
+  Offset _ip0 = Offset.zero; // จุดบนภาพที่อยู่ใต้นิ้วตอนเริ่มท่า
+
+  KvmViewGeom? _geom() => KvmViewGeom.compute(mirrorSize, _image, zoomN.value, pan);
+
+  void zoomStart(ScaleStartDetails d) {
+    _z0 = zoomN.value;
+    final g = _geom();
+    _ip0 = g == null
+        ? Offset.zero
+        : Offset((d.localFocalPoint.dx - g.ox) / g.fs,
+            (d.localFocalPoint.dy - g.oy) / g.fs);
+  }
+
+  void zoomUpdate(ScaleUpdateDetails d) {
     final img = _image;
-    if (img == null || mirrorSize.isEmpty) return null;
+    if (img == null || mirrorSize.isEmpty) return;
+    final z = (_z0 * d.scale).clamp(1.0, maxZoom).toDouble();
     final iw = img.width.toDouble(), ih = img.height.toDouble();
-    final fs = math.min(mirrorSize.width / iw, mirrorSize.height / ih);
-    return _Geom(fs, (mirrorSize.width - iw * fs) / 2,
-        (mirrorSize.height - ih * fs) / 2, iw, ih);
+    final fs = math.min(mirrorSize.width / iw, mirrorSize.height / ih) * z;
+    // ให้จุดเดิมบนภาพอยู่ใต้นิ้วเสมอ (ทั้งซูมและเลื่อน)
+    final ox = d.localFocalPoint.dx - _ip0.dx * fs;
+    final oy = d.localFocalPoint.dy - _ip0.dy * fs;
+    pan = Offset(ox - (mirrorSize.width - iw * fs) / 2,
+        oy - (mirrorSize.height - ih * fs) / 2);
+    final g = KvmViewGeom.compute(mirrorSize, img, z, pan);
+    if (g != null) {
+      // เก็บค่า pan ที่ถูกจำกัดขอบแล้ว
+      pan = Offset(g.ox - (mirrorSize.width - iw * g.fs) / 2,
+          g.oy - (mirrorSize.height - ih * g.fs) / 2);
+    }
+    zoomN.value = z;
+    viewTick.value++;
+  }
+
+  void resetZoom() {
+    pan = Offset.zero;
+    zoomN.value = 1.0;
+    viewTick.value++;
   }
 
   Future<void> _sendCur(Rect r, double iw, double ih) async {
@@ -188,13 +226,9 @@ class KvmBridge {
     if (i == pi.currentDisplay) return;
     _cur = null;
     cursorImg.value = null;
+    resetZoom();
     openMonitorInTheSameTab(i, gFFI, pi);
   }
 
   void disconnect() => clientClose(sessionId, gFFI);
-}
-
-class _Geom {
-  final double fs, ox, oy, iw, ih;
-  _Geom(this.fs, this.ox, this.oy, this.iw, this.ih);
 }

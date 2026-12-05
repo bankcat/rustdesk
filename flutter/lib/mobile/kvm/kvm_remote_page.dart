@@ -142,10 +142,12 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
               pcName: widget.pcName ?? widget.id,
               route: 'RELAY',
               mirror: AnimatedBuilder(
-                animation: Listenable.merge([gFFI.imageModel, _bridge.cursorImg]),
+                animation: Listenable.merge(
+                    [gFFI.imageModel, _bridge.cursorImg, _bridge.viewTick]),
                 builder: (_, __) => CustomPaint(
                   painter: KvmMirrorPainter(
-                      gFFI.imageModel.image, _bridge.cursorImg.value),
+                      gFFI.imageModel.image, _bridge.cursorImg.value,
+                      zoom: _bridge.zoomN.value, pan: _bridge.pan),
                   size: Size.infinite,
                 ),
               ),
@@ -158,6 +160,10 @@ class _KvmRemotePageState extends State<KvmRemotePage> {
               onSwitchMonitor: _bridge.switchMonitor,
               onDisconnect: _bridge.disconnect,
               onMirrorSize: (s) => _bridge.mirrorSize = s,
+              onMirrorScaleStart: _bridge.zoomStart,
+              onMirrorScaleUpdate: _bridge.zoomUpdate,
+              zoomListenable: _bridge.zoomN,
+              onResetZoom: _bridge.resetZoom,
               onMoveDelta: _bridge.moveDelta,
               onTapAbsolute: (p, _) => _bridge.tapAbsolute(p),
               onClick: _bridge.click,

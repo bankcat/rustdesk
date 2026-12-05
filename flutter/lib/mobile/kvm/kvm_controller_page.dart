@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'kvm_theme.dart';
 
@@ -17,6 +18,10 @@ class KvmControllerPage extends StatefulWidget {
   final void Function(double dx, double dy) onMoveDelta; // ทัชแพด (พิกเซล)
   final void Function(Offset local, Size size) onTapAbsolute; // แตะจอครึ่งบน (พิกเซลในกรอบจอ)
   final void Function(Size size)? onMirrorSize; // ขนาดกรอบจอ (ใช้กับทัชแพด)
+  final void Function(ScaleStartDetails)? onMirrorScaleStart; // ถ่างนิ้วซูม
+  final void Function(ScaleUpdateDetails)? onMirrorScaleUpdate;
+  final ValueListenable<double>? zoomListenable; // ค่าซูมปัจจุบัน (แสดงบนแถบ)
+  final VoidCallback? onResetZoom;
   final void Function(bool right) onClick;
   final void Function(double dy) onScroll;
   final void Function(String text) onType;
@@ -43,6 +48,10 @@ class KvmControllerPage extends StatefulWidget {
     required this.onShortcut,
     required this.onModifier,
     this.onMirrorSize,
+    this.onMirrorScaleStart,
+    this.onMirrorScaleUpdate,
+    this.zoomListenable,
+    this.onResetZoom,
     this.systemKeyboardBuilder,
     this.route = 'WAN',
     this.monitorCount = 1,
@@ -161,6 +170,29 @@ class _KvmControllerPageState extends State<KvmControllerPage> {
                   Text(
                       'กำลังแสดง: ${widget.activeMonitor == 0 ? 'จอ 1 (หลัก)' : 'จอ ${widget.activeMonitor + 1}'}',
                       style: Kvm.t(10, color: Kvm.amber)),
+                  if (widget.zoomListenable != null)
+                    ValueListenableBuilder<double>(
+                      valueListenable: widget.zoomListenable!,
+                      builder: (_, z, __) => GestureDetector(
+                        onTap: widget.onResetZoom,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 1),
+                          decoration: BoxDecoration(
+                              color: z > 1.01
+                                  ? Kvm.amber.withOpacity(.15)
+                                  : Kvm.pad,
+                              border: Border.all(
+                                  color: z > 1.01 ? Kvm.amber : Kvm.hairline)),
+                          child: Text(
+                              z > 1.01
+                                  ? 'ซูม ${z.toStringAsFixed(1)}x · แตะรีเซ็ต'
+                                  : 'ถ่างนิ้วเพื่อซูม',
+                              style: Kvm.t(10,
+                                  color: z > 1.01 ? Kvm.ink : Kvm.dim)),
+                        ),
+                      ),
+                    ),
                   Text('RELAY', style: Kvm.t(10, color: Kvm.online)),
                 ]),
           ),
@@ -176,8 +208,10 @@ class _KvmControllerPageState extends State<KvmControllerPage> {
                       (_) => widget.onMirrorSize?.call(size));
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) =>
+                    onTapUp: (d) =>
                         widget.onTapAbsolute(d.localPosition, size),
+                    onScaleStart: widget.onMirrorScaleStart,
+                    onScaleUpdate: widget.onMirrorScaleUpdate,
                     child: ClipRect(child: widget.mirror),
                   );
                 },
